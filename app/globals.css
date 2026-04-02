@@ -2,19 +2,39 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --background: #060608;
-  --foreground: #f0f2f8;
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
+*, *::before, *::after {
+  box-sizing: border-box;
   margin: 0;
   padding: 0;
 }
 
-input, select, textarea {
-  color: #f0f2f8 !important;
+html, body {
+  background: #060608;
+  color: #f0f2f8;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+input, select, textarea, button {
+  font-family: inherit;
+}
+
+input::placeholder {
+  color: #5a6080;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+}
+::-webkit-scrollbar-track {
   background: #0f1014;
+}
+::-webkit-scrollbar-thumb {
+  background: #252830;
+  border-radius: 3px;
+}
+
+a {
+  text-decoration: none;
+  color: inherit;
 }

@@ -1,17 +1,16 @@
 import './globals.css'
-import { Inter } from 'next/font/google'
-
-const inter = Inter({ subsets: ['latin'] })
 
 export const metadata = {
-  title: 'Anchor Brands - Tech Marketplace',
-  description: 'Buy and sell phones, PCs, and electronics in Kenya',
+  title: 'Anchor Brands — Phones & PCs in Kenya',
+  description: 'Buy Samsung, iPhone and PCs in Kenya. Local stock and direct imports.',
 }
 
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body className={inter.className}>{children}</body>
+      <body style={{ background: '#060608', color: '#f0f2f8' }}>
+        {children}
+      </body>
     </html>
   )
 }
