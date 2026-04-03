@@ -1,7 +1,10 @@
 'use client'
+export const dynamic = 'force-dynamic';
+
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { supabase } from '@/lib/supabase'
 
 const EMPTY_FORM = {
   model: '', category: 'iPhone', storage: '', color: '',
@@ -21,41 +24,41 @@ export default function SellerDashboard() {
   useEffect(() => {
     const s = localStorage.getItem('seller')
     if (!s) { router.push('/seller/login'); return }
-    setSeller(JSON.parse(s))
-
-    // Load sample listings for demo
-    setListings([
-      { id:1, model:'iPhone 15 Pro Max', category:'iPhone', storage:'256GB', condition:'New (Sealed)', price:185000, availability:'local', image_url:'https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=80' },
-      { id:2, model:'Galaxy S24 Ultra', category:'Samsung', storage:'512GB', condition:'Brand New', price:165000, availability:'import', image_url:'https://images.unsplash.com/photo-1706041747590-58ec03d5db08?w=80' },
-    ])
+    const sellerData = JSON.parse(s)
+    setSeller(sellerData)
+    fetchMyListings(sellerData.id)
   }, [])
 
-  function addListing() {
+  async function fetchMyListings(sellerId) {
+    const { data } = await supabase
+      .from('listings').select('*')
+      .eq('seller_id', sellerId)
+      .order('created_at', { ascending: false })
+    if (data) setListings(data)
+  }
+
+  async function addListing() {
     if (!form.model || !form.price) return
     setSaving(true)
-    setTimeout(() => {
-      const newListing = { ...form, id: Date.now(), price: parseInt(form.price) }
-      setListings(prev => [newListing, ...prev])
-      setSaved(true)
-      setForm(EMPTY_FORM)
-      setSaving(false)
+    const { error } = await supabase.from('listings').insert({
+      ...form, price: parseInt(form.price), seller_id: seller.id, is_available: true
+    })
+    if (!error) {
+      setSaved(true); setForm(EMPTY_FORM); fetchMyListings(seller.id)
       setTimeout(() => { setSaved(false); setTab('listings') }, 1500)
-    }, 800)
+    }
+    setSaving(false)
   }
 
-  function removeListing(id) {
-    setListings(prev => prev.filter(l => l.id !== id))
+  async function removeListing(id) {
+    await supabase.from('listings').delete().eq('id', id)
+    setListings(listings.filter(l => l.id !== id))
   }
 
-  function logout() {
-    localStorage.removeItem('seller')
-    router.push('/')
-  }
+  function logout() { localStorage.removeItem('seller'); router.push('/') }
 
   if (!seller) return (
-    <div style={{minHeight:'100vh',background:'#060608',display:'flex',alignItems:'center',justifyContent:'center',color:'#9aa0b4'}}>
-      Loading...
-    </div>
+    <div style={{minHeight:'100vh',background:'#060608',display:'flex',alignItems:'center',justifyContent:'center',color:'#9aa0b4'}}>Loading...</div>
   )
 
   const inputStyle = {
@@ -72,8 +75,7 @@ export default function SellerDashboard() {
             {opts.map(o => <option key={o} value={o}>{o}</option>)}
           </select>
         ) : type === 'textarea' ? (
-          <textarea value={form[fkey]} onChange={e => setForm({...form,[fkey]:e.target.value})} rows={3}
-            style={{...inputStyle, resize:'vertical'}} />
+          <textarea value={form[fkey]} onChange={e => setForm({...form,[fkey]:e.target.value})} rows={3} style={{...inputStyle,resize:'vertical'}} />
         ) : (
           <input type={type} value={form[fkey]} onChange={e => setForm({...form,[fkey]:e.target.value})} style={inputStyle} />
         )}
@@ -83,8 +85,6 @@ export default function SellerDashboard() {
 
   return (
     <div style={{minHeight:'100vh',background:'#060608',color:'#f0f2f8',fontFamily:"'Segoe UI',system-ui,sans-serif"}}>
-
-      {/* Header */}
       <div style={{background:'#0f1014',borderBottom:'1px solid #252830',padding:'12px 20px'}}>
         <div style={{maxWidth:'1000px',margin:'0 auto',display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:'10px'}}>
           <div style={{display:'flex',alignItems:'center',gap:'12px'}}>
@@ -100,19 +100,17 @@ export default function SellerDashboard() {
                 padding:'7px 14px',borderRadius:'7px',cursor:'pointer',fontSize:'13px',fontWeight:tab===v?700:400
               }}>{label}</button>
             ))}
-            <Link href="/" style={{background:'transparent',border:'1px solid #252830',color:'#5a6080',padding:'7px 14px',borderRadius:'7px',fontSize:'13px'}}>View Site</Link>
+            <Link href="/" style={{background:'transparent',border:'1px solid #252830',color:'#5a6080',padding:'7px 14px',borderRadius:'7px',fontSize:'13px',textDecoration:'none'}}>View Site</Link>
             <button onClick={logout} style={{background:'transparent',border:'1px solid #252830',color:'#5a6080',padding:'7px 14px',borderRadius:'7px',cursor:'pointer',fontSize:'13px'}}>Logout</button>
           </div>
         </div>
       </div>
 
       <div style={{maxWidth:'1000px',margin:'0 auto',padding:'24px 20px'}}>
-
-        {/* Stats */}
         <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:'12px',marginBottom:'24px'}}>
           {[
             ['Total Listings', listings.length, '#00c8e0'],
-            ['Active', listings.length, '#40c870'],
+            ['Active', listings.filter(l => l.is_available !== false).length, '#40c870'],
             ['Est. Value', 'KES ' + listings.reduce((s,l)=>s+(l.price||0),0).toLocaleString(), '#c9a050'],
           ].map(([label,val,color]) => (
             <div key={label} style={{background:'#16181e',border:'1px solid #252830',borderRadius:'12px',padding:'16px 20px'}}>
@@ -122,7 +120,6 @@ export default function SellerDashboard() {
           ))}
         </div>
 
-        {/* Listings Tab */}
         {tab === 'listings' && (
           <div>
             {listings.length === 0 ? (
@@ -135,28 +132,17 @@ export default function SellerDashboard() {
               <div style={{display:'flex',flexDirection:'column',gap:'12px'}}>
                 {listings.map(l => (
                   <div key={l.id} style={{background:'#16181e',border:'1px solid #252830',borderRadius:'12px',padding:'16px',display:'flex',gap:'16px',alignItems:'center'}}>
-                    <img
-                      src={l.image_url || 'https://images.unsplash.com/photo-1491933382434-500287f9b54b?w=80'}
-                      alt={l.model}
-                      style={{width:'72px',height:'72px',borderRadius:'8px',objectFit:'cover',flexShrink:0}}
-                      onError={e => { e.target.src = 'https://images.unsplash.com/photo-1491933382434-500287f9b54b?w=80' }}
-                    />
+                    <img src={l.image_url || 'https://images.unsplash.com/photo-1491933382434-500287f9b54b?w=80'} alt={l.model} style={{width:'72px',height:'72px',borderRadius:'8px',objectFit:'cover',flexShrink:0}} />
                     <div style={{flex:1}}>
                       <div style={{color:'#f0f2f8',fontWeight:600,fontSize:'15px'}}>{l.model}</div>
                       <div style={{color:'#9aa0b4',fontSize:'12px',marginTop:'2px'}}>{l.storage} · {l.condition} · {l.category}</div>
                       <div style={{color:'#00c8e0',fontWeight:700,fontSize:'16px',marginTop:'4px'}}>KES {(l.price||0).toLocaleString()}</div>
                     </div>
                     <div style={{display:'flex',flexDirection:'column',gap:'8px',alignItems:'flex-end'}}>
-                      <span style={{
-                        background: l.availability==='local' ? '#103020' : '#101830',
-                        color: l.availability==='local' ? '#40c870' : '#00c8e0',
-                        fontSize:'11px',padding:'3px 10px',borderRadius:'12px'
-                      }}>
+                      <span style={{background: l.availability==='local' ? '#103020' : '#101830', color: l.availability==='local' ? '#40c870' : '#00c8e0', fontSize:'11px',padding:'3px 10px',borderRadius:'12px'}}>
                         {l.availability==='local' ? '📍 Local' : '✈️ Import'}
                       </span>
-                      <button onClick={() => removeListing(l.id)} style={{background:'transparent',border:'1px solid #e0505030',color:'#e05050',padding:'4px 12px',borderRadius:'6px',cursor:'pointer',fontSize:'12px'}}>
-                        Remove
-                      </button>
+                      <button onClick={() => removeListing(l.id)} style={{background:'transparent',border:'1px solid #e0505030',color:'#e05050',padding:'4px 12px',borderRadius:'6px',cursor:'pointer',fontSize:'12px'}}>Remove</button>
                     </div>
                   </div>
                 ))}
@@ -165,15 +151,10 @@ export default function SellerDashboard() {
           </div>
         )}
 
-        {/* Add Listing Tab */}
         {tab === 'add' && (
           <div style={{maxWidth:'640px'}}>
             <h2 style={{color:'#f0f2f8',fontSize:'20px',fontWeight:700,marginBottom:'20px'}}>Add New Listing</h2>
-            {saved && (
-              <div style={{background:'#103020',border:'1px solid #40c870',color:'#40c870',padding:'12px 16px',borderRadius:'8px',marginBottom:'16px',fontSize:'13px'}}>
-                ✓ Listing published successfully!
-              </div>
-            )}
+            {saved && <div style={{background:'#103020',border:'1px solid #40c870',color:'#40c870',padding:'12px 16px',borderRadius:'8px',marginBottom:'16px',fontSize:'13px'}}>✓ Listing published!</div>}
             <div style={{background:'#16181e',border:'1px solid #252830',borderRadius:'14px',padding:'24px'}}>
               <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'0 16px'}}>
                 <Field label="Model Name *" fkey="model" />
@@ -188,15 +169,7 @@ export default function SellerDashboard() {
                 <Field label="WhatsApp (with country code)" fkey="whatsapp" />
               </div>
               <Field label="Description" fkey="description" type="textarea" />
-              <button
-                onClick={addListing}
-                disabled={saving || !form.model || !form.price}
-                style={{
-                  background: (saving||!form.model||!form.price) ? '#009ab0' : '#00c8e0',
-                  color:'#060608',border:'none',borderRadius:'8px',padding:'13px 28px',
-                  fontWeight:700,fontSize:'15px',cursor:(saving||!form.model||!form.price)?'not-allowed':'pointer'
-                }}
-              >
+              <button onClick={addListing} disabled={saving || !form.model || !form.price} style={{background:(saving||!form.model||!form.price)?'#009ab0':'#00c8e0',color:'#060608',border:'none',borderRadius:'8px',padding:'13px 28px',fontWeight:700,fontSize:'15px',cursor:(saving||!form.model||!form.price)?'not-allowed':'pointer'}}>
                 {saving ? 'Publishing...' : 'Publish Listing →'}
               </button>
             </div>

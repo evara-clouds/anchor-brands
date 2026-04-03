@@ -1,0 +1,78 @@
+import NextAuth from "next-auth"
+import CredentialsProvider from "next-auth/providers/credentials"
+import bcrypt from "bcrypt"
+import { createClient } from '@supabase/supabase-js'
+
+// Initialize Supabase client
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL,
+  process.env.SUPABASE_SERVICE_ROLE_KEY
+)
+
+const handler = NextAuth({
+  providers: [
+    CredentialsProvider({
+      name: "credentials",
+      credentials: {
+        email: { label: "Email", type: "email" },
+        password: { label: "Password", type: "password" }
+      },
+      async authorize(credentials) {
+        if (!credentials?.email || !credentials?.password) {
+          return null
+        }
+
+        // Query seller from database
+        const { data: seller, error } = await supabase
+          .from('sellers')
+          .select('*')
+          .eq('email', credentials.email)
+          .single()
+        
+        if (error || !seller) {
+          return null
+        }
+
+        // Compare password
+        const isValid = await bcrypt.compare(credentials.password, seller.password_hash)
+        
+        if (isValid) {
+          return {
+            id: seller.id,
+            email: seller.email,
+            name: seller.store_name
+          }
+        }
+        
+        return null
+      }
+    })
+  ],
+  pages: {
+    signIn: '/seller/login',
+  },
+  secret: process.env.NEXTAUTH_SECRET,
+  session: {
+    strategy: "jwt",
+  },
+  callbacks: {
+    async jwt({ token, user }) {
+      if (user) {
+        token.id = user.id
+        token.email = user.email
+        token.name = user.name
+      }
+      return token
+    },
+    async session({ session, token }) {
+      if (token) {
+        session.user.id = token.id
+        session.user.email = token.email
+        session.user.name = token.name
+      }
+      return session
+    }
+  }
+})
+
+export { handler as GET, handler as POST }

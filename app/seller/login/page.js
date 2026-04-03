@@ -2,6 +2,8 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { supabase } from '@/lib/supabase'
+import bcrypt from 'bcryptjs'
 
 function AnchorLogo() {
   return (
@@ -28,42 +30,137 @@ function AnchorLogo() {
 export default function SellerLogin() {
   const router = useRouter()
   const [mode, setMode] = useState('login')
-  const [form, setForm] = useState({ email: '', password: '', storeName: '' })
+  const [form, setForm] = useState({ email: '', password: '', storeName: '', phone: '', location: '' })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
 
-  function handleSubmit() {
+  async function handleRegister() {
     setError('')
-    if (!form.email || !form.password) { setError('Please fill in all fields'); return }
-    if (mode === 'register' && !form.storeName) { setError('Please enter your store name'); return }
+    setSuccess('')
+    
+    if (!form.storeName || !form.email || !form.password) {
+      setError('Please fill in all required fields')
+      return
+    }
 
     setLoading(true)
-    // Simulate login — replace with Supabase later
-    setTimeout(() => {
-      const seller = { id: '1', email: form.email, store_name: form.storeName || 'My Store' }
-      localStorage.setItem('seller', JSON.stringify(seller))
-      router.push('/seller/dashboard')
-    }, 1000)
+
+    const { data: existing } = await supabase
+      .from('sellers')
+      .select('email')
+      .eq('email', form.email)
+      .maybeSingle()
+
+    if (existing) {
+      setError('Email already registered. Please login instead.')
+      setLoading(false)
+      return
+    }
+
+    const saltRounds = 10
+    const passwordHash = await bcrypt.hash(form.password, saltRounds)
+
+    const { data, error: insertError } = await supabase
+      .from('sellers')
+      .insert([
+        {
+          email: form.email,
+          password_hash: passwordHash,
+          store_name: form.storeName,
+          phone: form.phone || null,
+          location: form.location || null,
+          is_approved: true
+        }
+      ])
+      .select()
+
+    if (insertError) {
+      setError(insertError.message)
+      setLoading(false)
+      return
+    }
+
+    if (data && data[0]) {
+      setSuccess('Account created successfully! You can now login.')
+      setMode('login')
+      setForm({ ...form, password: '', storeName: '', phone: '', location: '' })
+    }
+    
+    setLoading(false)
   }
 
-  function handleKey(e) {
-    if (e.key === 'Enter') handleSubmit()
+  async function handleLogin() {
+    setError('')
+    setSuccess('')
+    
+    if (!form.email || !form.password) {
+      setError('Please enter email and password')
+      return
+    }
+
+    setLoading(true)
+
+    const { data, error: fetchError } = await supabase
+      .from('sellers')
+      .select('*')
+      .eq('email', form.email)
+      .maybeSingle()
+
+    if (fetchError || !data) {
+      setError('Invalid email or password')
+      setLoading(false)
+      return
+    }
+
+    const isValid = await bcrypt.compare(form.password, data.password_hash)
+    
+    if (!isValid) {
+      setError('Invalid email or password')
+      setLoading(false)
+      return
+    }
+
+    if (!data.is_approved) {
+      setError('Your account is pending approval. Please wait for admin to approve.')
+      setLoading(false)
+      return
+    }
+
+    localStorage.setItem('seller', JSON.stringify({
+      id: data.id,
+      email: data.email,
+      store_name: data.store_name,
+      phone: data.phone,
+      location: data.location
+    }))
+
+    router.push('/seller/dashboard')
+    setLoading(false)
+  }
+
+  function handleSubmit() {
+    if (mode === 'register') {
+      handleRegister()
+    } else {
+      handleLogin()
+    }
   }
 
   return (
     <div style={{minHeight:'100vh',background:'#060608',display:'flex',alignItems:'center',justifyContent:'center',padding:'20px',fontFamily:"'Segoe UI',system-ui,sans-serif"}}>
-      <div style={{width:'100%',maxWidth:'420px'}}>
-
+      <div style={{width:'100%',maxWidth:'450px'}}>
         <div style={{marginBottom:'32px'}}>
           <AnchorLogo />
-          <div style={{color:'#5a6080',fontSize:'13px',textAlign:'center',marginTop:'10px'}}>Seller Portal · List your devices</div>
+          <div style={{color:'#5a6080',fontSize:'13px',textAlign:'center',marginTop:'10px'}}>
+            {mode === 'login' ? 'Sign in to your seller account' : 'Create a seller account to list products'}
+          </div>
         </div>
 
         <div style={{background:'#16181e',border:'1px solid #252830',borderRadius:'16px',padding:'32px'}}>
-
           <div style={{display:'flex',background:'#0f1014',borderRadius:'10px',padding:'4px',marginBottom:'24px'}}>
             {[['login','Sign In'],['register','Create Account']].map(([m,label]) => (
-              <button key={m} onClick={() => setMode(m)} style={{
+              <button key={m} onClick={() => { setMode(m); setError(''); setSuccess(''); }} style={{
                 flex:1,padding:'9px',borderRadius:'7px',border:'none',cursor:'pointer',fontSize:'13px',fontWeight:mode===m?700:400,
                 background:mode===m?'#00c8e0':'transparent',
                 color:mode===m?'#060608':'#9aa0b4',
@@ -78,47 +175,70 @@ export default function SellerLogin() {
             </div>
           )}
 
-          {mode === 'register' && (
-            <div style={{marginBottom:'16px'}}>
-              <label style={{color:'#9aa0b4',fontSize:'12px',display:'block',marginBottom:'6px'}}>Store Name</label>
-              <input
-                placeholder="e.g. TechHub Nairobi"
-                value={form.storeName}
-                onChange={e => setForm({...form, storeName: e.target.value})}
-                onKeyDown={handleKey}
-                style={{width:'100%',background:'#0f1014',border:'1px solid #252830',borderRadius:'8px',padding:'11px 14px',color:'#f0f2f8',fontSize:'14px',outline:'none',boxSizing:'border-box'}}
-              />
+          {success && (
+            <div style={{background:'#103020',border:'1px solid #40c870',color:'#40c870',padding:'10px 14px',borderRadius:'8px',marginBottom:'16px',fontSize:'13px'}}>
+              {success}
             </div>
           )}
 
+          {mode === 'register' && (
+            <>
+              <div style={{marginBottom:'16px'}}>
+                <label style={{color:'#9aa0b4',fontSize:'12px',display:'block',marginBottom:'6px'}}>Store Name *</label>
+                <input
+                  placeholder="e.g., TechHub Nairobi"
+                  value={form.storeName}
+                  onChange={e => setForm({...form, storeName: e.target.value})}
+                  style={{width:'100%',background:'#0f1014',border:'1px solid #252830',borderRadius:'8px',padding:'11px 14px',color:'#f0f2f8',fontSize:'14px',outline:'none'}}
+                />
+              </div>
+              <div style={{marginBottom:'16px'}}>
+                <label style={{color:'#9aa0b4',fontSize:'12px',display:'block',marginBottom:'6px'}}>Phone Number</label>
+                <input
+                  placeholder="e.g., 0712345678"
+                  value={form.phone}
+                  onChange={e => setForm({...form, phone: e.target.value})}
+                  style={{width:'100%',background:'#0f1014',border:'1px solid #252830',borderRadius:'8px',padding:'11px 14px',color:'#f0f2f8',fontSize:'14px',outline:'none'}}
+                />
+              </div>
+              <div style={{marginBottom:'16px'}}>
+                <label style={{color:'#9aa0b4',fontSize:'12px',display:'block',marginBottom:'6px'}}>Location</label>
+                <input
+                  placeholder="e.g., Nairobi CBD"
+                  value={form.location}
+                  onChange={e => setForm({...form, location: e.target.value})}
+                  style={{width:'100%',background:'#0f1014',border:'1px solid #252830',borderRadius:'8px',padding:'11px 14px',color:'#f0f2f8',fontSize:'14px',outline:'none'}}
+                />
+              </div>
+            </>
+          )}
+
           <div style={{marginBottom:'16px'}}>
-            <label style={{color:'#9aa0b4',fontSize:'12px',display:'block',marginBottom:'6px'}}>Email Address</label>
+            <label style={{color:'#9aa0b4',fontSize:'12px',display:'block',marginBottom:'6px'}}>Email Address *</label>
             <input
               type="email"
-              placeholder="your@email.com"
+              placeholder="seller@example.com"
               value={form.email}
               onChange={e => setForm({...form, email: e.target.value})}
-              onKeyDown={handleKey}
-              style={{width:'100%',background:'#0f1014',border:'1px solid #252830',borderRadius:'8px',padding:'11px 14px',color:'#f0f2f8',fontSize:'14px',outline:'none',boxSizing:'border-box'}}
+              style={{width:'100%',background:'#0f1014',border:'1px solid #252830',borderRadius:'8px',padding:'11px 14px',color:'#f0f2f8',fontSize:'14px',outline:'none'}}
             />
           </div>
 
           <div style={{marginBottom:'24px'}}>
-            <label style={{color:'#9aa0b4',fontSize:'12px',display:'block',marginBottom:'6px'}}>Password</label>
+            <label style={{color:'#9aa0b4',fontSize:'12px',display:'block',marginBottom:'6px'}}>Password *</label>
             <input
               type="password"
               placeholder="••••••••"
               value={form.password}
               onChange={e => setForm({...form, password: e.target.value})}
-              onKeyDown={handleKey}
-              style={{width:'100%',background:'#0f1014',border:'1px solid #252830',borderRadius:'8px',padding:'11px 14px',color:'#f0f2f8',fontSize:'14px',outline:'none',boxSizing:'border-box'}}
+              style={{width:'100%',background:'#0f1014',border:'1px solid #252830',borderRadius:'8px',padding:'11px 14px',color:'#f0f2f8',fontSize:'14px',outline:'none'}}
             />
           </div>
 
           <button
             onClick={handleSubmit}
             disabled={loading}
-            style={{width:'100%',background: loading ? '#009ab0' : '#00c8e0',color:'#060608',border:'none',borderRadius:'8px',padding:'13px',fontWeight:700,fontSize:'15px',cursor:loading?'not-allowed':'pointer',transition:'background 0.2s'}}
+            style={{width:'100%',background: loading ? '#009ab0' : '#00c8e0',color:'#060608',border:'none',borderRadius:'8px',padding:'13px',fontWeight:700,fontSize:'15px',cursor:loading?'not-allowed':'pointer'}}
           >
             {loading ? 'Please wait...' : mode === 'login' ? 'Sign In →' : 'Create Account →'}
           </button>

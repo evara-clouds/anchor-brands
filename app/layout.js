@@ -1,7 +1,7 @@
 import './globals.css'
 
 export const metadata = {
-  title: 'Anchor Brands — Phones & PCs in Kenya',
+  title: 'anchor-brands | Phone & PC deals',
   description: 'Buy Samsung, iPhone and PCs in Kenya. Local stock and direct imports.',
 }
 
